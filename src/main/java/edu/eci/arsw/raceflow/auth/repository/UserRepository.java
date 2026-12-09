@@ -29,5 +29,5 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * @param email the email to check
      * @return {@code true} if a user with that email is already registered
      */
-    boolean existsByEmail(String email);
+    boolean existsByEmailIgnoreCase(String email);
 }

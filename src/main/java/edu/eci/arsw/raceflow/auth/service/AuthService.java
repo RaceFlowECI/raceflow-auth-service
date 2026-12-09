@@ -12,6 +12,8 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.util.Locale;
+
 /** Implements registration and login: password hashing, JWT issuance, and metrics. */
 @Service
 public class AuthService {
@@ -41,12 +43,15 @@ public class AuthService {
      * @throws EmailAlreadyExistsException if the email is already registered
      */
     public AuthResponse register(RegisterRequest req) {
-        if (userRepository.existsByEmail(req.getEmail())) {
+        // Case variants of an address must not become separate accounts: other
+        // services match invitations and friend requests ignoring case.
+        String email = normalize(req.getEmail());
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new EmailAlreadyExistsException("Email already registered: " + req.getEmail());
         }
 
         User user = User.builder()
-                .email(req.getEmail())
+                .email(email)
                 .passwordHash(passwordEncoder.encode(req.getPassword()))
                 .name(req.getName())
                 .sport(req.getSport())
@@ -73,7 +78,9 @@ public class AuthService {
      *         if the email is unknown or the password does not match
      */
     public AuthResponse login(LoginRequest req) {
+        // Exact match first so accounts stored with capitals keep working.
         User user = userRepository.findByEmail(req.getEmail())
+                .or(() -> userRepository.findByEmail(normalize(req.getEmail())))
                 .orElseThrow(() -> {
                     authMetrics.recordLoginFailure();
                     return new BadCredentialsException("Invalid email or password");
@@ -90,6 +97,10 @@ public class AuthService {
                 .email(user.getEmail())
                 .name(user.getName())
                 .build();
+    }
+
+    private static String normalize(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     /**
