@@ -8,6 +8,7 @@ import edu.eci.arsw.raceflow.auth.entity.User;
 import edu.eci.arsw.raceflow.auth.exception.EmailAlreadyExistsException;
 import edu.eci.arsw.raceflow.auth.metrics.AuthMetrics;
 import edu.eci.arsw.raceflow.auth.repository.UserRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -56,7 +57,13 @@ public class AuthService {
                 .name(req.getName())
                 .sport(req.getSport())
                 .build();
-        userRepository.save(user);
+        try {
+            // Flush now so a concurrent registration of the same address hits the
+            // unique index here and maps to 409 instead of a 500 at commit time.
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            throw new EmailAlreadyExistsException("Email already registered: " + req.getEmail());
+        }
 
         authMetrics.recordRegistration();
 
@@ -78,9 +85,10 @@ public class AuthService {
      *         if the email is unknown or the password does not match
      */
     public AuthResponse login(LoginRequest req) {
-        // Exact match first so accounts stored with capitals keep working.
+        // Exact match first; then ignore case, so accounts stored with capitals
+        // before normalization still log in however the user types the address.
         User user = userRepository.findByEmail(req.getEmail())
-                .or(() -> userRepository.findByEmail(normalize(req.getEmail())))
+                .or(() -> userRepository.findFirstByEmailIgnoreCaseOrderByIdAsc(normalize(req.getEmail())))
                 .orElseThrow(() -> {
                     authMetrics.recordLoginFailure();
                     return new BadCredentialsException("Invalid email or password");

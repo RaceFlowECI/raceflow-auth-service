@@ -16,6 +16,15 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
 
     /**
+     * Case-insensitive lookup for accounts stored before emails were
+     * normalized to lower case. The oldest row wins if case variants exist.
+     *
+     * @param email the email to look up, in any case
+     * @return the oldest matching user, if any
+     */
+    Optional<User> findFirstByEmailIgnoreCaseOrderByIdAsc(String email);
+
+    /**
      * Case-insensitive search by email or name substring, used by the
      * friend-search endpoint.
      *

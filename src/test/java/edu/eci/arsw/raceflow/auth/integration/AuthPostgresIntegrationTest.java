@@ -3,8 +3,12 @@ package edu.eci.arsw.raceflow.auth.integration;
 import edu.eci.arsw.raceflow.auth.dto.AuthResponse;
 import edu.eci.arsw.raceflow.auth.dto.LoginRequest;
 import edu.eci.arsw.raceflow.auth.dto.RegisterRequest;
+import edu.eci.arsw.raceflow.auth.entity.User;
 import edu.eci.arsw.raceflow.auth.exception.EmailAlreadyExistsException;
+import edu.eci.arsw.raceflow.auth.repository.UserRepository;
 import edu.eci.arsw.raceflow.auth.service.AuthService;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -55,6 +59,9 @@ class AuthPostgresIntegrationTest {
     @Autowired
     private AuthService authService;
 
+    @Autowired
+    private UserRepository userRepository;
+
     @Test
     void shouldRegisterAndLoginAgainstRealPostgres() {
         RegisterRequest register = new RegisterRequest();
@@ -89,6 +96,29 @@ class AuthPostgresIntegrationTest {
         second.setName("Second");
 
         assertThrows(EmailAlreadyExistsException.class, () -> authService.register(second));
+    }
+
+    @Test
+    void uniqueIndexRejectsCaseVariantsOfTheSameEmail() {
+        userRepository.saveAndFlush(User.builder()
+                .email("Case@RaceFlow.dev").passwordHash("x").name("Upper").build());
+
+        assertThrows(DataIntegrityViolationException.class, () -> userRepository.saveAndFlush(User.builder()
+                .email("case@raceflow.dev").passwordHash("x").name("Lower").build()));
+    }
+
+    @Test
+    void shouldLoginLegacyMixedCaseAccountAgainstRealPostgres() {
+        userRepository.saveAndFlush(User.builder()
+                .email("Legacy@RaceFlow.dev")
+                .passwordHash(new BCryptPasswordEncoder().encode("Sup3rSecret"))
+                .name("Legacy").build());
+
+        LoginRequest login = new LoginRequest();
+        login.setEmail("legacy@raceflow.dev");
+        login.setPassword("Sup3rSecret");
+
+        assertNotNull(authService.login(login).getToken());
     }
 
     @Test
