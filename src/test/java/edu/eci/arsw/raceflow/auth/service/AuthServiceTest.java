@@ -197,10 +197,24 @@ class AuthServiceTest {
         req.setEmail("juan@raceflow.dev");
         req.setPassword("secret123");
         req.setName("Juan");
-        when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(false);
+        // Free at the check, taken by a concurrent request before the insert.
+        when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(false, true);
         when(userRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("ux_users_email_lower"));
 
         assertThatThrownBy(() -> authService.register(req))
                 .isInstanceOf(EmailAlreadyExistsException.class);
+    }
+
+    @Test
+    void registerRethrowsIntegrityViolationsUnrelatedToTheEmail() {
+        RegisterRequest req = new RegisterRequest();
+        req.setEmail("juan@raceflow.dev");
+        req.setPassword("secret123");
+        req.setName("Juan");
+        when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(false);
+        when(userRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("not-null name"));
+
+        assertThatThrownBy(() -> authService.register(req))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

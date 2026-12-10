@@ -62,7 +62,12 @@ public class AuthService {
             // unique index here and maps to 409 instead of a 500 at commit time.
             userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
-            throw new EmailAlreadyExistsException("Email already registered: " + req.getEmail());
+            // Only a duplicate address is the caller's fault; any other
+            // integrity failure is a real error and must not look like a 409.
+            if (userRepository.existsByEmailIgnoreCase(email)) {
+                throw new EmailAlreadyExistsException("Email already registered: " + req.getEmail());
+            }
+            throw e;
         }
 
         authMetrics.recordRegistration();
