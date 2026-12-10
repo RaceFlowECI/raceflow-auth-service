@@ -110,8 +110,10 @@ cp .env.example .env
 DB_HOST=localhost
 DB_USER=raceflow
 DB_PASSWORD=secret
-JWT_SECRET=raceflow-dev-secret-key-for-local-dev-only-32chars
+JWT_SECRET=<genera-tu-propia-clave-de-32-caracteres-o-mas>
 ```
+> [!IMPORTANT]
+> `JWT_SECRET` es obligatorio (no tiene valor por defecto) y debe ser el mismo en Auth y Realtime. Spring Boot no lee `.env`: define la variable en la terminal antes de ejecutar.
 
 ### 4. Ejecutar
 ```bash
