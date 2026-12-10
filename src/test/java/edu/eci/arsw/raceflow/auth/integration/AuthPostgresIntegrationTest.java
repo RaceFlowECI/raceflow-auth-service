@@ -3,11 +3,13 @@ package edu.eci.arsw.raceflow.auth.integration;
 import edu.eci.arsw.raceflow.auth.dto.AuthResponse;
 import edu.eci.arsw.raceflow.auth.dto.LoginRequest;
 import edu.eci.arsw.raceflow.auth.dto.RegisterRequest;
+import edu.eci.arsw.raceflow.auth.config.EmailIndexInitializer;
 import edu.eci.arsw.raceflow.auth.entity.User;
 import edu.eci.arsw.raceflow.auth.exception.EmailAlreadyExistsException;
 import edu.eci.arsw.raceflow.auth.repository.UserRepository;
 import edu.eci.arsw.raceflow.auth.service.AuthService;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +24,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Integration test against a real PostgreSQL instance in Docker (Testcontainers),
@@ -61,6 +64,40 @@ class AuthPostgresIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private EmailIndexInitializer emailIndexInitializer;
+
+    @Test
+    void caseInsensitiveLookupsUseTheLowerEmailIndex() {
+        // Forbid sequential scans: if the planner can still answer, it is via the index.
+        String plan = jdbcTemplate.execute((java.sql.Connection c) -> {
+            try (var st = c.createStatement()) {
+                st.execute("SET enable_seqscan = off");
+                StringBuilder out = new StringBuilder();
+                try (var rs = st.executeQuery("EXPLAIN SELECT * FROM users WHERE lower(email) = lower('x@raceflow.dev') ORDER BY id LIMIT 1")) {
+                    while (rs.next()) out.append(rs.getString(1)).append('\n');
+                }
+                st.execute("RESET enable_seqscan");
+                return out.toString();
+            }
+        });
+        assertTrue(plan.contains("ux_users_email_lower"), plan);
+    }
+
+    @Test
+    void initializerRebuildsAnIndexLeftInvalidByAFailedBuild() {
+        jdbcTemplate.execute("UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'ux_users_email_lower'::regclass");
+
+        emailIndexInitializer.run(null);
+
+        Boolean valid = jdbcTemplate.queryForObject(
+                "SELECT indisvalid FROM pg_index WHERE indexrelid = 'ux_users_email_lower'::regclass", Boolean.class);
+        assertTrue(Boolean.TRUE.equals(valid));
+    }
 
     @Test
     void shouldRegisterAndLoginAgainstRealPostgres() {

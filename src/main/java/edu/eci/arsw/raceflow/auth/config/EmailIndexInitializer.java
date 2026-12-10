@@ -25,8 +25,18 @@ import java.sql.SQLException;
 @Component
 public class EmailIndexInitializer implements ApplicationRunner {
 
+    // CONCURRENTLY: on an existing table a plain build would block writes to
+    // users (and registrations on other instances) for the whole build. It
+    // cannot run in a transaction; the pool's connections autocommit.
     static final String CREATE_INDEX_SQL =
-            "CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email_lower ON users (lower(email))";
+            "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS ux_users_email_lower ON users (lower(email))";
+
+    // A failed concurrent build leaves an INVALID index that IF NOT EXISTS
+    // would keep forever; drop it so the next start rebuilds it.
+    static final String INVALID_INDEX_SQL =
+            "SELECT COUNT(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+            + "WHERE c.relname = 'ux_users_email_lower' AND NOT i.indisvalid";
+    static final String DROP_INDEX_SQL = "DROP INDEX CONCURRENTLY IF EXISTS ux_users_email_lower";
 
     private static final Logger log = LoggerFactory.getLogger(EmailIndexInitializer.class);
 
@@ -44,6 +54,11 @@ public class EmailIndexInitializer implements ApplicationRunner {
             return;
         }
         try {
+            Integer invalid = jdbcTemplate.queryForObject(INVALID_INDEX_SQL, Integer.class);
+            if (invalid != null && invalid > 0) {
+                log.warn("Dropping invalid index ux_users_email_lower left by a failed build");
+                jdbcTemplate.execute(DROP_INDEX_SQL);
+            }
             jdbcTemplate.execute(CREATE_INDEX_SQL);
         } catch (DataAccessException e) {
             log.warn("Could not create unique index on lower(email); "
