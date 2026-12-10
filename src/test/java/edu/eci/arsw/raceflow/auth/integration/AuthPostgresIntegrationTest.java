@@ -73,19 +73,21 @@ class AuthPostgresIntegrationTest {
 
     @Test
     void caseInsensitiveLookupsUseTheLowerEmailIndex() {
-        // Forbid sequential scans: if the planner can still answer, it is via the index.
-        String plan = jdbcTemplate.execute((java.sql.Connection c) -> {
-            try (var st = c.createStatement()) {
-                st.execute("SET enable_seqscan = off");
-                StringBuilder out = new StringBuilder();
-                try (var rs = st.executeQuery("EXPLAIN SELECT * FROM users WHERE lower(email) = lower('x@raceflow.dev') ORDER BY id LIMIT 1")) {
-                    while (rs.next()) out.append(rs.getString(1)).append('\n');
-                }
-                st.execute("RESET enable_seqscan");
-                return out.toString();
+        // Enough rows and fresh statistics for the planner to pick an index on
+        // its own; on a tiny table it may legitimately prefer another plan.
+        jdbcTemplate.execute("INSERT INTO users (email, password_hash, name) "
+                + "SELECT 'bulk' || g || '@raceflow.dev', 'x', 'Bulk' FROM generate_series(1, 5000) g");
+        jdbcTemplate.execute("ANALYZE users");
+        try {
+            for (String query : new String[] {
+                    "SELECT * FROM users WHERE lower(email) = lower('bulk42@raceflow.dev') ORDER BY id LIMIT 1",
+                    "SELECT COUNT(*) > 0 FROM users WHERE lower(email) = lower('bulk42@raceflow.dev')"}) {
+                String plan = String.join("\n", jdbcTemplate.queryForList("EXPLAIN " + query, String.class));
+                assertTrue(plan.contains("ux_users_email_lower"), plan);
             }
-        });
-        assertTrue(plan.contains("ux_users_email_lower"), plan);
+        } finally {
+            jdbcTemplate.update("DELETE FROM users WHERE email LIKE 'bulk%@raceflow.dev'");
+        }
     }
 
     @Test
