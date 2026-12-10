@@ -98,7 +98,7 @@ class AuthPostgresIntegrationTest {
 
         Boolean valid = jdbcTemplate.queryForObject(
                 "SELECT indisvalid FROM pg_index WHERE indexrelid = 'ux_users_email_lower'::regclass", Boolean.class);
-        assertTrue(Boolean.TRUE.equals(valid));
+        assertEquals(true, valid);
     }
 
     @Test
@@ -142,8 +142,10 @@ class AuthPostgresIntegrationTest {
         userRepository.saveAndFlush(User.builder()
                 .email("Case@RaceFlow.dev").passwordHash("x").name("Upper").build());
 
-        assertThrows(DataIntegrityViolationException.class, () -> userRepository.saveAndFlush(User.builder()
-                .email("case@raceflow.dev").passwordHash("x").name("Lower").build()));
+        User caseVariant = User.builder()
+                .email("case@raceflow.dev").passwordHash("x").name("Lower").build();
+
+        assertThrows(DataIntegrityViolationException.class, () -> userRepository.saveAndFlush(caseVariant));
     }
 
     @Test
