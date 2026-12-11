@@ -8,9 +8,12 @@ import edu.eci.arsw.raceflow.auth.entity.User;
 import edu.eci.arsw.raceflow.auth.exception.EmailAlreadyExistsException;
 import edu.eci.arsw.raceflow.auth.metrics.AuthMetrics;
 import edu.eci.arsw.raceflow.auth.repository.UserRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+
+import java.util.Locale;
 
 /** Implements registration and login: password hashing, JWT issuance, and metrics. */
 @Service
@@ -41,17 +44,31 @@ public class AuthService {
      * @throws EmailAlreadyExistsException if the email is already registered
      */
     public AuthResponse register(RegisterRequest req) {
-        if (userRepository.existsByEmail(req.getEmail())) {
+        // Case variants of an address must not become separate accounts: other
+        // services match invitations and friend requests ignoring case.
+        String email = normalize(req.getEmail());
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new EmailAlreadyExistsException("Email already registered: " + req.getEmail());
         }
 
         User user = User.builder()
-                .email(req.getEmail())
+                .email(email)
                 .passwordHash(passwordEncoder.encode(req.getPassword()))
                 .name(req.getName())
                 .sport(req.getSport())
                 .build();
-        userRepository.save(user);
+        try {
+            // Flush now so a concurrent registration of the same address hits the
+            // unique index here and maps to 409 instead of a 500 at commit time.
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            // Only a duplicate address is the caller's fault; any other
+            // integrity failure is a real error and must not look like a 409.
+            if (userRepository.existsByEmailIgnoreCase(email)) {
+                throw new EmailAlreadyExistsException("Email already registered: " + req.getEmail());
+            }
+            throw e;
+        }
 
         authMetrics.recordRegistration();
 
@@ -73,7 +90,10 @@ public class AuthService {
      *         if the email is unknown or the password does not match
      */
     public AuthResponse login(LoginRequest req) {
+        // Exact match first; then ignore case, so accounts stored with capitals
+        // before normalization still log in however the user types the address.
         User user = userRepository.findByEmail(req.getEmail())
+                .or(() -> userRepository.findFirstByEmailIgnoreCaseOrderByIdAsc(normalize(req.getEmail())))
                 .orElseThrow(() -> {
                     authMetrics.recordLoginFailure();
                     return new BadCredentialsException("Invalid email or password");
@@ -90,6 +110,10 @@ public class AuthService {
                 .email(user.getEmail())
                 .name(user.getName())
                 .build();
+    }
+
+    private static String normalize(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     /**

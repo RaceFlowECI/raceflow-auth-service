@@ -3,8 +3,14 @@ package edu.eci.arsw.raceflow.auth.integration;
 import edu.eci.arsw.raceflow.auth.dto.AuthResponse;
 import edu.eci.arsw.raceflow.auth.dto.LoginRequest;
 import edu.eci.arsw.raceflow.auth.dto.RegisterRequest;
+import edu.eci.arsw.raceflow.auth.config.EmailIndexInitializer;
+import edu.eci.arsw.raceflow.auth.entity.User;
 import edu.eci.arsw.raceflow.auth.exception.EmailAlreadyExistsException;
+import edu.eci.arsw.raceflow.auth.repository.UserRepository;
 import edu.eci.arsw.raceflow.auth.service.AuthService;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,6 +24,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Integration test against a real PostgreSQL instance in Docker (Testcontainers),
@@ -55,6 +62,45 @@ class AuthPostgresIntegrationTest {
     @Autowired
     private AuthService authService;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private EmailIndexInitializer emailIndexInitializer;
+
+    @Test
+    void caseInsensitiveLookupsUseTheLowerEmailIndex() {
+        // Enough rows and fresh statistics for the planner to pick an index on
+        // its own; on a tiny table it may legitimately prefer another plan.
+        jdbcTemplate.execute("INSERT INTO users (email, password_hash, name) "
+                + "SELECT 'bulk' || g || '@raceflow.dev', 'x', 'Bulk' FROM generate_series(1, 5000) g");
+        jdbcTemplate.execute("ANALYZE users");
+        try {
+            for (String query : new String[] {
+                    "SELECT * FROM users WHERE lower(email) = lower('bulk42@raceflow.dev') ORDER BY id LIMIT 1",
+                    "SELECT COUNT(*) > 0 FROM users WHERE lower(email) = lower('bulk42@raceflow.dev')"}) {
+                String plan = String.join("\n", jdbcTemplate.queryForList("EXPLAIN " + query, String.class));
+                assertTrue(plan.contains("ux_users_email_lower"), plan);
+            }
+        } finally {
+            jdbcTemplate.update("DELETE FROM users WHERE email LIKE 'bulk%@raceflow.dev'");
+        }
+    }
+
+    @Test
+    void initializerRebuildsAnIndexLeftInvalidByAFailedBuild() {
+        jdbcTemplate.execute("UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'ux_users_email_lower'::regclass");
+
+        emailIndexInitializer.run(null);
+
+        Boolean valid = jdbcTemplate.queryForObject(
+                "SELECT indisvalid FROM pg_index WHERE indexrelid = 'ux_users_email_lower'::regclass", Boolean.class);
+        assertEquals(true, valid);
+    }
+
     @Test
     void shouldRegisterAndLoginAgainstRealPostgres() {
         RegisterRequest register = new RegisterRequest();
@@ -89,6 +135,31 @@ class AuthPostgresIntegrationTest {
         second.setName("Second");
 
         assertThrows(EmailAlreadyExistsException.class, () -> authService.register(second));
+    }
+
+    @Test
+    void uniqueIndexRejectsCaseVariantsOfTheSameEmail() {
+        userRepository.saveAndFlush(User.builder()
+                .email("Case@RaceFlow.dev").passwordHash("x").name("Upper").build());
+
+        User caseVariant = User.builder()
+                .email("case@raceflow.dev").passwordHash("x").name("Lower").build();
+
+        assertThrows(DataIntegrityViolationException.class, () -> userRepository.saveAndFlush(caseVariant));
+    }
+
+    @Test
+    void shouldLoginLegacyMixedCaseAccountAgainstRealPostgres() {
+        userRepository.saveAndFlush(User.builder()
+                .email("Legacy@RaceFlow.dev")
+                .passwordHash(new BCryptPasswordEncoder().encode("Sup3rSecret"))
+                .name("Legacy").build());
+
+        LoginRequest login = new LoginRequest();
+        login.setEmail("legacy@raceflow.dev");
+        login.setPassword("Sup3rSecret");
+
+        assertNotNull(authService.login(login).getToken());
     }
 
     @Test

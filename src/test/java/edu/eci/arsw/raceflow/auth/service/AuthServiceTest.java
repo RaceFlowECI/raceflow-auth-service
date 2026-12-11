@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
@@ -50,7 +51,7 @@ class AuthServiceTest {
         req.setName("Juan");
         req.setSport("ciclismo");
 
-        when(userRepository.existsByEmail("juan@raceflow.dev")).thenReturn(false);
+        when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(false);
         when(jwtService.generateToken("juan@raceflow.dev", "Juan")).thenReturn("signed.jwt.token");
 
         AuthResponse response = authService.register(req);
@@ -60,7 +61,7 @@ class AuthServiceTest {
         assertThat(response.getName()).isEqualTo("Juan");
 
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(captor.capture());
+        verify(userRepository).saveAndFlush(captor.capture());
         User saved = captor.getValue();
         assertThat(saved.getEmail()).isEqualTo("juan@raceflow.dev");
         assertThat(saved.getPasswordHash()).isNotEqualTo("secret123");
@@ -74,11 +75,11 @@ class AuthServiceTest {
         req.setPassword("secret123");
         req.setName("Juan");
 
-        when(userRepository.existsByEmail("juan@raceflow.dev")).thenReturn(true);
+        when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(true);
 
         assertThatThrownBy(() -> authService.register(req))
                 .isInstanceOf(EmailAlreadyExistsException.class);
-        verify(userRepository, never()).save(any());
+        verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -144,5 +145,76 @@ class AuthServiceTest {
 
         assertThatThrownBy(() -> authService.me("ghost@raceflow.dev"))
                 .isInstanceOf(BadCredentialsException.class);
+    }
+
+    @Test
+    void registerStoresEmailInLowerCaseSoCaseVariantsCollide() {
+        RegisterRequest req = new RegisterRequest();
+        req.setEmail("Juan@RaceFlow.dev");
+        req.setPassword("secret123");
+        req.setName("Juan");
+
+        authService.register(req);
+
+        verify(userRepository).existsByEmailIgnoreCase("juan@raceflow.dev");
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getEmail()).isEqualTo("juan@raceflow.dev");
+    }
+
+    @Test
+    void loginFallsBackToLowerCaseEmail() {
+        String hash = new BCryptPasswordEncoder().encode("secret123");
+        User user = User.builder().email("juan@raceflow.dev").passwordHash(hash).name("Juan").build();
+        when(userRepository.findByEmail("Juan@raceflow.dev")).thenReturn(Optional.empty());
+        when(userRepository.findFirstByEmailIgnoreCaseOrderByIdAsc("juan@raceflow.dev")).thenReturn(Optional.of(user));
+        when(jwtService.generateToken("juan@raceflow.dev", "Juan")).thenReturn("signed.jwt.token");
+        LoginRequest req = new LoginRequest();
+        req.setEmail("Juan@raceflow.dev");
+        req.setPassword("secret123");
+
+        assertThat(authService.login(req).getEmail()).isEqualTo("juan@raceflow.dev");
+    }
+
+    @Test
+    void loginFindsLegacyMixedCaseAccountTypedInLowerCase() {
+        // Account stored before normalization, typed differently by the user.
+        String hash = new BCryptPasswordEncoder().encode("secret123");
+        User legacy = User.builder().email("Juan@RaceFlow.dev").passwordHash(hash).name("Juan").build();
+        when(userRepository.findByEmail("juan@raceflow.dev")).thenReturn(Optional.empty());
+        when(userRepository.findFirstByEmailIgnoreCaseOrderByIdAsc("juan@raceflow.dev")).thenReturn(Optional.of(legacy));
+        when(jwtService.generateToken("Juan@RaceFlow.dev", "Juan")).thenReturn("signed.jwt.token");
+        LoginRequest req = new LoginRequest();
+        req.setEmail("juan@raceflow.dev");
+        req.setPassword("secret123");
+
+        assertThat(authService.login(req).getToken()).isEqualTo("signed.jwt.token");
+    }
+
+    @Test
+    void registerMapsUniqueViolationFromConcurrentRegistrationToEmailAlreadyExists() {
+        RegisterRequest req = new RegisterRequest();
+        req.setEmail("juan@raceflow.dev");
+        req.setPassword("secret123");
+        req.setName("Juan");
+        // Free at the check, taken by a concurrent request before the insert.
+        when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(false, true);
+        when(userRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("ux_users_email_lower"));
+
+        assertThatThrownBy(() -> authService.register(req))
+                .isInstanceOf(EmailAlreadyExistsException.class);
+    }
+
+    @Test
+    void registerRethrowsIntegrityViolationsUnrelatedToTheEmail() {
+        RegisterRequest req = new RegisterRequest();
+        req.setEmail("juan@raceflow.dev");
+        req.setPassword("secret123");
+        req.setName("Juan");
+        when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(false);
+        when(userRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("not-null name"));
+
+        assertThatThrownBy(() -> authService.register(req))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }
