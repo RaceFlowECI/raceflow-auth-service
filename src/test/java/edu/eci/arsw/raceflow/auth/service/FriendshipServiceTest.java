@@ -43,14 +43,40 @@ class FriendshipServiceTest {
     @Test
     void searchExcludesSelfAndMapsProfiles() {
         User self = User.builder().email("juan@raceflow.dev").name("Juan").build();
-        when(userRepository.findTop10ByEmailContainingIgnoreCaseOrNameContainingIgnoreCase("an", "an"))
+        when(userRepository.findTop10ByNameContainingIgnoreCase("ana"))
                 .thenReturn(List.of(self, ana));
 
-        List<UserProfileResponse> result = service.searchUsers("an", "juan@raceflow.dev");
+        List<UserProfileResponse> result = service.searchUsers(" ana ", "juan@raceflow.dev");
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getEmail()).isEqualTo("ana@raceflow.dev");
         assertThat(result.get(0).getSport()).isEqualTo("running");
+    }
+
+    @Test
+    void searchWithEmailOnlyMatchesTheExactAddress() {
+        when(userRepository.findFirstByEmailIgnoreCaseOrderByIdAsc("ANA@raceflow.dev"))
+                .thenReturn(Optional.of(ana));
+
+        List<UserProfileResponse> result = service.searchUsers("ANA@raceflow.dev", "juan@raceflow.dev");
+
+        assertThat(result).extracting(UserProfileResponse::getEmail).containsExactly("ana@raceflow.dev");
+        verify(userRepository, never()).findTop10ByNameContainingIgnoreCase(anyString());
+    }
+
+    @Test
+    void searchNeverMatchesEmailSubstrings() {
+        when(userRepository.findFirstByEmailIgnoreCaseOrderByIdAsc("@raceflow.dev")).thenReturn(Optional.empty());
+
+        assertThat(service.searchUsers("@raceflow.dev", "juan@raceflow.dev")).isEmpty();
+        verify(userRepository, never()).findTop10ByNameContainingIgnoreCase(anyString());
+    }
+
+    @Test
+    void searchIgnoresQueriesShorterThanThreeCharacters() {
+        assertThat(service.searchUsers("an", "juan@raceflow.dev")).isEmpty();
+        assertThat(service.searchUsers("  ", "juan@raceflow.dev")).isEmpty();
+        verifyNoInteractions(userRepository);
     }
 
     @Test

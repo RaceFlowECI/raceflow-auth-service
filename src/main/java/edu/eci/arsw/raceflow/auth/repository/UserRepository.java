@@ -31,14 +31,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findFirstByEmailIgnoreCaseOrderByIdAsc(@Param("email") String email);
 
     /**
-     * Case-insensitive search by email or name substring, used by the
-     * friend-search endpoint.
+     * Case-insensitive search by name substring, used by the friend-search
+     * endpoint. Emails are never matched by substring, to prevent enumeration.
      *
-     * @param email substring matched against email
-     * @param name  substring matched against name (same value as {@code email})
+     * @param name substring matched against name
      * @return at most 10 matches
      */
-    List<User> findTop10ByEmailContainingIgnoreCaseOrNameContainingIgnoreCase(String email, String name);
+    List<User> findTop10ByNameContainingIgnoreCase(String name);
 
     /**
      * @param email the email to check

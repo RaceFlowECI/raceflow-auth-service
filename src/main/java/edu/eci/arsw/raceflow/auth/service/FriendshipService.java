@@ -27,14 +27,30 @@ public class FriendshipService {
         this.userRepository = userRepository;
     }
 
+    /** Minimum length of a name query, so short probes cannot list the user base. */
+    static final int MIN_NAME_QUERY_LENGTH = 3;
+
     /**
-     * @param query     substring matched against email or name
+     * Searches athletes without letting callers enumerate registered emails:
+     * a query containing {@code @} only matches an exact email, and any other
+     * query only matches names and needs at least
+     * {@value #MIN_NAME_QUERY_LENGTH} characters.
+     *
+     * @param query     an exact email, or a substring of a name
      * @param selfEmail the caller's email, excluded from results
      * @return at most 10 matching profiles
      */
     public List<UserProfileResponse> searchUsers(String query, String selfEmail) {
-        return userRepository
-                .findTop10ByEmailContainingIgnoreCaseOrNameContainingIgnoreCase(query, query)
+        String q = query == null ? "" : query.trim();
+        List<User> matches;
+        if (q.contains("@")) {
+            matches = userRepository.findFirstByEmailIgnoreCaseOrderByIdAsc(q).stream().toList();
+        } else if (q.length() >= MIN_NAME_QUERY_LENGTH) {
+            matches = userRepository.findTop10ByNameContainingIgnoreCase(q);
+        } else {
+            matches = List.of();
+        }
+        return matches
                 .stream()
                 .filter(u -> !u.getEmail().equalsIgnoreCase(selfEmail))
                 .map(this::toProfile)
