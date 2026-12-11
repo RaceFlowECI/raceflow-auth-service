@@ -9,5 +9,5 @@ spring:
       ddl-auto: create-drop
 
 jwt:
-  secret: raceflow-dev-secret-key-for-local-dev-only-32chars
+  secret: test-only-jwt-secret-not-used-anywhere-else-0000000000
   expiration: 86400000
