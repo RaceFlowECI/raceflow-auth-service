@@ -22,17 +22,21 @@ public class AuthService {
     private final UserRepository userRepository;
     private final JwtService jwtService;
     private final AuthMetrics authMetrics;
+    private final LoginAttemptLimiter loginAttemptLimiter;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     /**
      * @param userRepository persistence for {@link User} rows
      * @param jwtService     issues and validates JWTs
      * @param authMetrics    records registration/login counters
+     * @param loginAttemptLimiter locks an account after repeated failed logins
      */
-    public AuthService(UserRepository userRepository, JwtService jwtService, AuthMetrics authMetrics) {
+    public AuthService(UserRepository userRepository, JwtService jwtService, AuthMetrics authMetrics,
+                       LoginAttemptLimiter loginAttemptLimiter) {
         this.userRepository = userRepository;
         this.jwtService = jwtService;
         this.authMetrics = authMetrics;
+        this.loginAttemptLimiter = loginAttemptLimiter;
     }
 
     /**
@@ -88,22 +92,28 @@ public class AuthService {
      * @return the issued token and basic profile
      * @throws org.springframework.security.authentication.BadCredentialsException
      *         if the email is unknown or the password does not match
+     * @throws edu.eci.arsw.raceflow.auth.exception.TooManyLoginAttemptsException
+     *         if the account has too many recent failed logins
      */
     public AuthResponse login(LoginRequest req) {
+        loginAttemptLimiter.checkAllowed(req.getEmail());
         // Exact match first; then ignore case, so accounts stored with capitals
         // before normalization still log in however the user types the address.
         User user = userRepository.findByEmail(req.getEmail())
                 .or(() -> userRepository.findFirstByEmailIgnoreCaseOrderByIdAsc(normalize(req.getEmail())))
                 .orElseThrow(() -> {
                     authMetrics.recordLoginFailure();
+                    loginAttemptLimiter.recordFailure(req.getEmail());
                     return new BadCredentialsException("Invalid email or password");
                 });
 
         if (!passwordEncoder.matches(req.getPassword(), user.getPasswordHash())) {
             authMetrics.recordLoginFailure();
+            loginAttemptLimiter.recordFailure(req.getEmail());
             throw new BadCredentialsException("Invalid email or password");
         }
 
+        loginAttemptLimiter.recordSuccess(req.getEmail());
         String token = jwtService.generateToken(user.getEmail(), user.getName());
         return AuthResponse.builder()
                 .token(token)
