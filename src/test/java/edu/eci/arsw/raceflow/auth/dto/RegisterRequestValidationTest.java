@@ -42,6 +42,8 @@ class RegisterRequestValidationTest {
         req.setEmail("juan@raceflow.dev");
         req.setPassword("Str0ng!Pass");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
         req.setSport("running");
         return req;
     }
@@ -49,6 +51,23 @@ class RegisterRequestValidationTest {
     @Test
     void acceptsAWellFormedRequest() {
         assertThat(validator.validate(validRequest())).isEmpty();
+    }
+
+    @Test
+    void rejectsARequestWithoutLegalAcceptance() {
+        RegisterRequest req = validRequest();
+        req.setAcceptedLegal(false);
+
+        assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("acceptedLegal"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "latest", "14/12/2026"})
+    void rejectsAMissingOrMalformedLegalVersion(String version) {
+        RegisterRequest req = validRequest();
+        req.setLegalVersion(version);
+
+        assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("legalVersion"));
     }
 
     @ParameterizedTest

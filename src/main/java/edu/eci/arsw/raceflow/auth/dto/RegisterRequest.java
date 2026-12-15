@@ -1,12 +1,16 @@
 package edu.eci.arsw.raceflow.auth.dto;
 
 import edu.eci.arsw.raceflow.auth.validation.PasswordNotEmail;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
-/** Registration payload: credentials, display name, and an optional sport. */
+/**
+ * Registration payload: credentials, display name, an optional sport, and the
+ * athlete's acceptance of the terms and data-processing policy.
+ */
 @Data
 @PasswordNotEmail
 public class RegisterRequest {
@@ -32,4 +36,13 @@ public class RegisterRequest {
     private String name;
 
     private String sport;
+
+    /** The athlete ticked "acceptance of terms and authorization of data processing" (Ley 1581 de 2012). */
+    @AssertTrue(message = "must accept the terms and authorize the processing of personal data")
+    private boolean acceptedLegal;
+
+    /** Version (publication date, YYYY-MM-DD) of the legal texts the athlete accepted. */
+    @NotBlank
+    @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$", message = "must be the policy date as YYYY-MM-DD")
+    private String legalVersion;
 }

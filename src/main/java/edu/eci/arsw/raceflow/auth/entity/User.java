@@ -36,4 +36,15 @@ public class User {
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime createdAt;
+
+    /**
+     * Proof of the data-processing authorization (Decreto 1377 de 2013, art. 9):
+     * when the athlete accepted and which version of the legal texts. Null for
+     * accounts created before consent was recorded.
+     */
+    @Column(updatable = false)
+    private LocalDateTime legalAcceptedAt;
+
+    @Column(updatable = false, length = 10)
+    private String legalVersion;
 }

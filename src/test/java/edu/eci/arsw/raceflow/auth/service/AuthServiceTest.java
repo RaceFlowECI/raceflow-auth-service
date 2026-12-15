@@ -49,6 +49,8 @@ class AuthServiceTest {
         req.setEmail("juan@raceflow.dev");
         req.setPassword("secret123");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
         req.setSport("ciclismo");
 
         when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(false);
@@ -66,6 +68,8 @@ class AuthServiceTest {
         assertThat(saved.getEmail()).isEqualTo("juan@raceflow.dev");
         assertThat(saved.getPasswordHash()).isNotEqualTo("secret123");
         assertThat(new BCryptPasswordEncoder().matches("secret123", saved.getPasswordHash())).isTrue();
+        assertThat(saved.getLegalVersion()).isEqualTo("2026-12-14");
+        assertThat(saved.getLegalAcceptedAt()).isNotNull();
     }
 
     @Test
@@ -74,6 +78,8 @@ class AuthServiceTest {
         req.setEmail("juan@raceflow.dev");
         req.setPassword("secret123");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
 
         when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(true);
 
@@ -153,6 +159,8 @@ class AuthServiceTest {
         req.setEmail("Juan@RaceFlow.dev");
         req.setPassword("secret123");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
 
         authService.register(req);
 
@@ -197,6 +205,8 @@ class AuthServiceTest {
         req.setEmail("juan@raceflow.dev");
         req.setPassword("secret123");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
         // Free at the check, taken by a concurrent request before the insert.
         when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(false, true);
         when(userRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("ux_users_email_lower"));
@@ -211,6 +221,8 @@ class AuthServiceTest {
         req.setEmail("juan@raceflow.dev");
         req.setPassword("secret123");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
         when(userRepository.existsByEmailIgnoreCase("juan@raceflow.dev")).thenReturn(false);
         when(userRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("not-null name"));
 
