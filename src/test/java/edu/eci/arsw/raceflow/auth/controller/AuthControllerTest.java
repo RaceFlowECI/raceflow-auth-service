@@ -42,6 +42,8 @@ class AuthControllerTest {
         req.setEmail("juan@raceflow.dev");
         req.setPassword("secret123");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
 
         AuthResponse expected = AuthResponse.builder().token("t").email("juan@raceflow.dev").name("Juan").build();
         when(authService.register(req)).thenReturn(expected);

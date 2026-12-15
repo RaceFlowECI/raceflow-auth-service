@@ -13,6 +13,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.Locale;
 
 /** Implements registration and login: password hashing, JWT issuance, and metrics. */
@@ -56,6 +57,8 @@ public class AuthService {
                 .passwordHash(passwordEncoder.encode(req.getPassword()))
                 .name(req.getName())
                 .sport(req.getSport())
+                .legalAcceptedAt(LocalDateTime.now())
+                .legalVersion(req.getLegalVersion())
                 .build();
         try {
             // Flush now so a concurrent registration of the same address hits the

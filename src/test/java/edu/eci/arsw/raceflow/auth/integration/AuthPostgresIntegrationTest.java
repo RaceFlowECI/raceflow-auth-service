@@ -107,6 +107,8 @@ class AuthPostgresIntegrationTest {
         register.setEmail("integration@raceflow.dev");
         register.setPassword("Sup3rSecret");
         register.setName("Integration Test");
+        register.setAcceptedLegal(true);
+        register.setLegalVersion("2026-12-14");
 
         AuthResponse registered = authService.register(register);
         assertNotNull(registered.getToken());
@@ -127,12 +129,16 @@ class AuthPostgresIntegrationTest {
         first.setEmail("duplicate@raceflow.dev");
         first.setPassword("Sup3rSecret");
         first.setName("First");
+        first.setAcceptedLegal(true);
+        first.setLegalVersion("2026-12-14");
         authService.register(first);
 
         RegisterRequest second = new RegisterRequest();
         second.setEmail("duplicate@raceflow.dev");
         second.setPassword("Other1234");
         second.setName("Second");
+        second.setAcceptedLegal(true);
+        second.setLegalVersion("2026-12-14");
 
         assertThrows(EmailAlreadyExistsException.class, () -> authService.register(second));
     }
@@ -168,6 +174,8 @@ class AuthPostgresIntegrationTest {
         register.setEmail("wrongpass@raceflow.dev");
         register.setPassword("Correct123");
         register.setName("Wrong Pass");
+        register.setAcceptedLegal(true);
+        register.setLegalVersion("2026-12-14");
         authService.register(register);
 
         LoginRequest login = new LoginRequest();

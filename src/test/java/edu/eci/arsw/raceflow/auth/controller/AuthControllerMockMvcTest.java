@@ -58,6 +58,8 @@ class AuthControllerMockMvcTest {
         req.setEmail("juan@raceflow.dev");
         req.setPassword("Str0ng!Pass");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
 
         when(authService.register(any(RegisterRequest.class))).thenReturn(
                 AuthResponse.builder().token("jwt-token").email("juan@raceflow.dev").name("Juan").build());
@@ -78,6 +80,8 @@ class AuthControllerMockMvcTest {
         req.setEmail("not-an-email");
         req.setPassword("Str0ng!Pass");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
 
         mockMvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -94,6 +98,8 @@ class AuthControllerMockMvcTest {
         req.setEmail("juan@raceflow.dev");
         req.setPassword("Str0ng!Pass");
         req.setName("Juan");
+        req.setAcceptedLegal(true);
+        req.setLegalVersion("2026-12-14");
 
         when(authService.register(any(RegisterRequest.class)))
                 .thenThrow(new EmailAlreadyExistsException("Email already registered: juan@raceflow.dev"));
