@@ -40,7 +40,7 @@ class AuthServiceTest {
     void setUp() {
         MockitoAnnotations.openMocks(this);
         authMetrics = new AuthMetrics(new SimpleMeterRegistry());
-        authService = new AuthService(userRepository, jwtService, authMetrics);
+        authService = new AuthService(userRepository, jwtService, authMetrics, new LoginAttemptLimiter());
     }
 
     @Test
@@ -124,6 +124,27 @@ class AuthServiceTest {
 
         assertThatThrownBy(() -> authService.login(req))
                 .isInstanceOf(BadCredentialsException.class);
+        verify(jwtService, never()).generateToken(anyString(), anyString());
+    }
+
+    @Test
+    void loginIsLockedAfterTooManyFailuresEvenWithTheRightPassword() {
+        String hash = new BCryptPasswordEncoder().encode("correct-password");
+        User user = User.builder().email("juan@raceflow.dev").passwordHash(hash).name("Juan").build();
+        when(userRepository.findByEmail("juan@raceflow.dev")).thenReturn(Optional.of(user));
+
+        LoginRequest wrong = new LoginRequest();
+        wrong.setEmail("juan@raceflow.dev");
+        wrong.setPassword("wrong-password");
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> authService.login(wrong)).isInstanceOf(BadCredentialsException.class);
+        }
+
+        LoginRequest right = new LoginRequest();
+        right.setEmail("juan@raceflow.dev");
+        right.setPassword("correct-password");
+        assertThatThrownBy(() -> authService.login(right))
+                .isInstanceOf(edu.eci.arsw.raceflow.auth.exception.TooManyLoginAttemptsException.class);
         verify(jwtService, never()).generateToken(anyString(), anyString());
     }
 
