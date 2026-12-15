@@ -14,6 +14,11 @@ import java.util.Date;
 @Service
 public class JwtService {
 
+    /** Claim that marks a service-to-service token. */
+    public static final String INTERNAL_SCOPE_CLAIM = "scope";
+    /** Value of {@link #INTERNAL_SCOPE_CLAIM} accepted by the internal gRPC API. */
+    public static final String INTERNAL_GRPC_SCOPE = "internal-grpc";
+
     private final SecretKey key;
     private final long expirationMs;
 
@@ -66,6 +71,25 @@ public class JwtService {
      * @param token a JWT to validate
      * @return {@code true} if the signature is valid and the token isn't expired
      */
+    /**
+     * Checks a service-to-service token for the internal gRPC API: it must be
+     * signed with the shared key, unexpired, and carry
+     * {@code scope=internal-grpc}. User tokens never carry that claim, so a
+     * logged-in athlete cannot call the internal API with their own token.
+     *
+     * @param token the compact JWT sent in the gRPC {@code authorization} header
+     * @return {@code true} only for a valid internal service token
+     */
+    public boolean isInternalServiceToken(String token) {
+        try {
+            Object scope = Jwts.parser().verifyWith(key).build()
+                    .parseSignedClaims(token).getPayload().get(INTERNAL_SCOPE_CLAIM);
+            return INTERNAL_GRPC_SCOPE.equals(scope);
+        } catch (JwtException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     public boolean isTokenValid(String token) {
         try {
             Jwts.parser().verifyWith(key).build().parseSignedClaims(token);

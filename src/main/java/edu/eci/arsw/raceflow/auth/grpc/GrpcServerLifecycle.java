@@ -2,6 +2,7 @@ package edu.eci.arsw.raceflow.auth.grpc;
 
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
+import io.grpc.ServerInterceptors;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -24,19 +25,22 @@ public class GrpcServerLifecycle {
     private static final Logger log = LoggerFactory.getLogger(GrpcServerLifecycle.class);
 
     private final UserProfileGrpcService userProfileGrpcService;
+    private final InternalCallAuthInterceptor authInterceptor;
     private final int port;
     private Server server;
 
     public GrpcServerLifecycle(UserProfileGrpcService userProfileGrpcService,
+                                InternalCallAuthInterceptor authInterceptor,
                                 @Value("${grpc.server.port:9090}") int port) {
         this.userProfileGrpcService = userProfileGrpcService;
+        this.authInterceptor = authInterceptor;
         this.port = port;
     }
 
     @PostConstruct
     public void start() throws IOException {
         server = ServerBuilder.forPort(port)
-                .addService(userProfileGrpcService)
+                .addService(ServerInterceptors.intercept(userProfileGrpcService, authInterceptor))
                 .build()
                 .start();
         log.info("gRPC server started on {}", port);
